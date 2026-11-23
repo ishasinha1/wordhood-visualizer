@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Do byte-level language models know where a word ends?</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+<link rel="stylesheet" href="style.css"></head><body><article class="container">
+<h1>Do byte-level language models know where a word ends?</h1>
+<p class="lead text-secondary">Models that read raw bytes are never told what a word is. We probed two of them to see if they work it out anyway.</p>
+<p><mark>Token-level</mark> language models rely on <strong>fixed</strong> subword vocabularies, which impose a predefined notion of “word” during tokenizer training. In contrast, <mark>byte-level (i.e., tokenizer-free)</mark> models operate directly on raw bytes.<br>
+We investigate whether such models nevertheless construct an internal notion of words or word boundaries. We conduct linear probing experiments on two byte-level Transformer models:</p>
+
+<ul>
+  <li><strong style="color: #c84676;">ByT5-Small's bidirectional encoder</strong> (<a href="https://huggingface.co/google/byt5-small" target="_blank">link</a>), which processes raw bytes with access to both preceding and following context. Including the input, this model has <mark>12 layers</mark>.</li>
+  <li><strong style="color: #1e3a8a;">The Byte Latent Transformer (BLT) entropy model</strong> (<a target="_blank" href="https://github.com/facebookresearch/blt">link</a>), an autoregressive decoder that predicts the next byte using only preceding context. Including the input, this model has <mark>14 layers</mark>.</li>
+</ul>
+
+<p>We find that byte hidden representations recover the identity of preceding bytes more accurately when those bytes lie within the same word or entity.</p>
+
+<h2 class="h3 mt-1">How Token-Level Models Represent Text</h2>
+<p>Most commonly used large language models—known as <mark>token-level models</mark>—require the tokenization of raw text into discrete model inputs before it can be processed. They rely on a fixed, static, and finite vocabulary of tokens, thus imposing a notion of "wordhood" pre-defined during the training of the tokenizer.</p>
+<!-- <p>A tokenizer splits raw data—most commonly text—into smaller units called tokens and maps them to numerical IDs that machine learning models can process.</p> -->
+<p>A <mark>tokenizer</mark> comes with a fixed vocabulary: a list of chunks of text, called <strong>tokens</strong>, chosen before the model is trained. To process a sentence, it cuts the text into tokens from that list and swaps each token for its number. Very common words are usually a single token, while rarer words get chopped into several smaller tokens. Which tokens exist depends on the text the tokenizer was built from, so the vocabulary quietly holds someone's answer to the question “what counts as a word?”</p>
+<p>The diagram uses a toy vocabulary to show the idea. Hover over a token to see which characters it covers.</p>
+<div id="tok"></div>
+<p class="small text-secondary">Toy example for illustration. A real tokenizer learns its vocabulary from data, so its tokens will differ. The byte values are real UTF-8 values. Spaces are shown as underscores: a tokenizer glues a space onto the front of the token that follows it, so “_straw” means “straw” with a space before it.</p>
+<div id="tok-real"></div>
+
+<h2 class="h3 mt-5">Do Byte-Level Language Models Discover Words on Their Own?</h2>
+<p>A model that uses a tokenizer is handed the tokens. Whatever tokens the tokenizer chose are the model's units, so the grouping of letters into words is settled before the model sees anything. <u>The model never has to work out where words start and stop.</u></p>
+<p>However, there are some obvious issues with this approach. With a finite vocabulary, there is no obvious way to handle out-of-vocabulary tokens <span>(Ling et al., 2015; Wieting et al., 2016; Clark et al., 2022)</span>. <u>Tokenization can introduce unfair treatment among languages</u>, even when trained for multilingual support <span>(Petrov et al., 2023; Ahia et al., 2023)</span>. Token-level models are additionally <strong>not robust to input noise</strong> <span>(Sun et al., 2020)</span> and <strong>display a lack of orthographic knowledge</strong> <span>(Edman et al., 2024; Huang et al., 2023)</span>, among others.</p>
+<p>In contrast to these models that operate on these tokens, <mark>byte- or character-level</mark> (also known as <mark>tokenizer-free</mark>) models operate directly on raw bytes or text, and thus have the potential to avoid these pitfalls: not only are they more robust to input noise but, they can also handle any language out of the box. <br \>For English text, a byte is one letter, space or punctuation mark, while other scripts use several bytes per character.</p>
+<p>Byte-level language models are aligned with the philosophy of end-to-end learning in natural language processing, where they can directly use these bytes for the construction of semantically meaningful units, however, <strong>it is not known whether they construct an internal notion of words or word boundaries</strong>.</p>
+<p class="card card-body">The motivation behind our experiments is thus as follows: If a byte-level model treats the letters of one word differently from the letters of the word before it, then it must have worked out a notion of "wordhood"!</p>
+
+<h2 class="h3 mt-5">Looking Inside a Model: Layers, Neurons, and Probes</h2>
+
+<p>A Transformer consists of a stack of <strong>layers</strong>, each of which transforms the representations of the input bytes by combining information from surrounding context. At any given layer, the list of numbers representing a particular byte is called its <mark>hidden representation</mark>. Its individual components are often referred to as <mark>neurons</mark> or <mark>dimensions</mark>, although the role of any single component is rarely straightforward to interpret.</p>
+
+<p>By examining hidden representations at different layers, we can take snapshots of how the model's internal representations evolve. Earlier layers are closer to the raw input, while later layers reflect successive rounds of contextual processing.</p>
+
+<figure class="my-4" aria-labelledby="model-anatomy-caption">
+  <div id="model-anatomy" class="overflow-auto border rounded p-2 bg-white"></div>
+  <figcaption id="model-anatomy-caption" class="small text-secondary mt-2">
+    Read from bottom to top. Each byte starts with an input representation,
+    which successive layers update using context. Each small grid is one
+    byte's hidden representation at one layer; each square is one numerical
+    dimension, called a neuron. The enlarged vector shows the
+    representation of “e” at an intermediate layer.
+    Values and colours are illustrative, and most layers and dimensions
+    are omitted. Inspired by Alammar, J. (2021). Finding the Words to Say: Hidden State Visualizations for Language Models [Blog post]. Retrieved from: <a href="https://jalammar.github.io/hidden-states/" target="_blank">https://jalammar.github.io/hidden-states/</a>
+  </figcaption>
+</figure>
+<p>Previous work on token-level models has identified neurons in early layers that activate on the final token of a multi-token word (Elhage et al., 2022). Other work has found that information about the preceding tokens of such a word is rapidly lost at its final token, which is interpreted as evidence that the model has learned to represent the word as a unit (Feucht et al., 2024).</p>
+
+<p class="card card-body"><strong>Do byte-level models develop similar internal representations of words, despite never being given explicit word boundaries?</strong></p>
+
+<h3 class="h4 mt-4">Why Do We Run Probing Experiments?</h3>
+
+<p>We want to know whether a model that was never given explicit word boundaries has nevertheless organised its internal representations around words. We cannot answer this by looking at its output: a model can produce fluent text without necessarily representing words as distinct units. Nor can we simply inspect individual neurons. Each byte's hidden representation is a long list of numbers, none of which comes labelled as a word boundary.</p>
+
+<p>Instead, we use a <mark><strong>probe</strong></mark>: a simple model trained to extract particular information from the hidden representations. Our question is straightforward: <u>given the hidden representation of a byte, can we recover an earlier byte in the sequence?</u> For example, can we tell what letter occurred three positions back?</p>
+
+<p>This gives us a useful comparison. The earlier byte might belong to the same word as the byte being read, or it might fall across a word boundary. By holding the distance fixed, we can compare how easily the model preserves information about bytes within a word versus bytes in a preceding word. If the probe performs better within words, this suggests that the model's representations encode some information about word structure, although other regularities in spelling could also contribute.</p>
+
+<p>Concretely, we train a probe for each layer using <mark>logistic regression</mark> on 5,000 examples. It receives the hidden representation of one byte at that layer and predicts the identity of an earlier byte, such as the one three positions back. If it predicts that byte accurately, the information is readily accessible in the current representation. We measure performance as <strong>accuracy</strong>, the proportion of correct predictions, and repeat the experiment across every layer, backward offset, and position within a word.</p>
+
+<p>We deliberately use a <strong>linear probe</strong>, the simplest kind of classifier. It can only combine the input dimensions through a weighted sum, making it a relatively restricted reader of the model's representations. A more powerful probe might learn the task on its own, making it difficult to distinguish information encoded by the model from information learned by the probe (Hewitt and Liang, 2019). Alain and Bengio (2016), who proposed attaching linear probes at different layers of a network, offer a useful analogy: probes are like thermometers placed at different depths, measuring what is accessible at each stage of processing.</p>
+
+<p>There are two important caveats. First, a probe shows that information is present and accessible in a representation, not necessarily that the model itself uses that information. Second, a low score does not mean information is absent; it may simply be difficult to recover with a linear probe!</p>
+
+<h3 class="h5 mt-5">A Probe, Step by Step</h3>
+
+<p>Let's walk through a probe prediction. Choose a byte to read and an offset specifying how far back to look. The diagram follows that byte through the model's layers, showing how its hidden representation changes. At the selected layer, the probe receives the hidden representation and tries to predict the earlier byte. Its accuracy at the bottom tells us how often it gets the prediction right across the test examples.</p>
+
+<div class="d-flex flex-wrap gap-4 align-items-center small mb-2">
+  <span>Letter being read <span class="btn-group" role="group" aria-label="Letter being read" id="let-being-red"></span></span>
+  <label class="d-flex align-items-center gap-2">Look back <input type="range" class="form-range" style="width:140px" id="toy-slider" min="0" max="10" value="3"> <b id="toy-look-back"></b></label>
+</div>
+
+<div class="row g-3" id="pr-m"></div>
+
+<ul class="small text-secondary">
+  <li>The blue button marks the byte being read; the yellow button marks the byte the probe must predict. The probe only receives the hidden representation of the blue byte, never the yellow byte itself. Greyed-out buttons mark bytes in the preceding word and the intervening space.</li>
+  <li>Select different layers in the stack to see how the representation changes. The squares show the numerical dimensions available to the probe at that layer.</li>
+  <li>The squares contain illustrative values, since real hidden representations have hundreds of dimensions. The accuracy bar, by contrast, shows the experimental result.</li>
+  <li>Try keeping the selected letters fixed while moving through the layers. Then look back across the space into the preceding word.</li>
+</ul>
+
+<h3 class="h5 mt-5">What Does It Mean to Change Layers?</h3>
+<p>Every Transformer layer updates the hidden representation of each byte. At layer 0, a probe reads a representation close to the input; at layer 10, it reads one that has undergone ten rounds of contextual processing. Information can become easier to extract as the model reorganises its representations, but it can also become harder to recover or disappear from an individual representation altogether. This is why we train a separate probe at every layer.</p>
+<p>Alain and Bengio (2016) found that linear separability increased steadily with depth in the image networks they studied. In the byte-level models we examine, however, the pattern varies across letters and layers, as Figure 3 shows.</p>
+<p>The toy visualization below illustrates what changing layers can mean for a linear probe. Each dot represents an example, compressed into two dimensions, and its colour indicates which of two answers the probe must distinguish. Move the layer slider to see how the representations change and how easily a straight decision boundary can separate the two groups.</p>
+
+<p class="small text-secondary">
+  <label class="d-flex align-items-center gap-2">Toy layer <input type="range" class="form-range" style="width:160px" id="tl" min="0" max="6" value="0"> <b id="tlv"></b></label>
+</p>
+
+<div class="row">
+  <div class="col-md-8" id="toy"></div>
+</div>
+
+<ul class="small text-secondary">
+  <li>Each dot is one example. Pink and yellow represent the two answers the probe must distinguish.</li>
+  <li>The dashed line is the <strong>best linear decision boundary</strong> the probe can find. The accuracy beneath the plot shows how often it classifies the examples correctly.</li>
+  <li>At layer 0, the two groups are arranged so that a straight line cannot separate them well, even though information about the classes is present. At later layers, the representations become more linearly separable.</li>
+  <li>This is illustrative toy data.</li>
+</ul>
+
+<h3 class="h5 mt-5">Why Ten-Letter Words?</h3>
+
+<p>Our experiments use English words of exactly ten letters, drawn from the Penn Treebank. This choice is important: we need words long enough to distinguish a model that represents word structure from one that simply remembers a fixed number of preceding bytes.</p>
+
+<p>Consider a model that remembers only the last four bytes. If we tested it on five-letter words, it could appear to have learned word boundaries. At the final letter of a five-letter word, all four preceding letters belong to the same word. Recovering those letters could therefore reflect either word-level structure or nothing more than a four-byte memory.</p>
+
+<p>Ten-letter words help separate these explanations. At the final letter of a ten-letter word, nine preceding letters belong to the same word. A model with a four-byte memory would fail to retain information about the five more distant letters, even though they are still part of that word. A model whose representations reflect word structure could, in principle, preserve information about them.</p>
+
+<p>The visualization below illustrates this distinction. Adjust the hypothetical memory window and compare five-letter and ten-letter words. The highlighted cells show where a fixed-size memory would fail to account for bytes that still belong to the same word.</p>
+
+<p class="small text-secondary">
+  <label class="d-flex align-items-center gap-2">Memory window <input type="range" class="form-range" style="width:160px" id="lk" min="1" max="9" value="4"> <b id="lkv"></b> bytes</label>
+</p>
+
+<div class="row g-3" id="len"></div>
+<p class="small text-secondary mt-2" id="len-key"></p>
+<p class="small text-secondary" id="len-r"></p>
+
+<ul class="small text-secondary">
+  <li>Each grid represents a word length. Rows indicate the byte being read; columns indicate how far back the probe looks, as in Figure 1. Spaces are grey.</li>
+  <li>Green cells mark bytes that belong to the same word but fall outside the hypothetical memory window. A fixed-window model would not retain them, whereas a model that represents longer-range word structure might.</li>
+  <li>This is a thought experiment, not experimental data. It illustrates which cases can distinguish a fixed-memory explanation from a word-structure explanation.</li>
+</ul>
+
+
+<h2 class="h3 mt-5">Watching A Model Read “the strawberry”</h2>
+<p>Below, we see an animation depicting the results of the experiment on an example 10-letter word. The feature to watch is the contrast between the letters inside “strawberry” and the letters of the previous word, “the”. As the model reads each letter of “strawberry”, every tile shows how well the probe can recover that letter from the letter being read right now. The letters of the previous word, “the”, are the test of whether the model has noticed that the word changed.</p>
+<div id="main"></div>
+<p class="small text-secondary"><button class="btn btn-outline-dark mx-auto d-flex justify-content-center" id="hplay"></button><br \> <span id="hcap"></span></p>
+<p class="small text-secondary" id="key-main"></p>
+<ul class="small text-secondary"><li>The outlined tile is the letter being read. Tiles to its right have not been read yet and are dashed.</li><li>A deeper colour means the earlier letter is easier to recover, and the percentage is the probe's accuracy.</li><li>Values are averages over all ten-letter test words, drawn onto this example. The probes were not run on this particular word.</li></ul>
+
+<h2 class="h3 mt-2">Our Results</h2>
+<p>Use the controls below to choose which models to show and to set a layer for each. Every chart from here on responds.</p>
+<div class="sticky-top bg-white d-flex flex-wrap align-items-center gap-3 py-2 my-3 border-top border-bottom"><span>Models <span class="btn-group" role="group" aria-label="Models" id="msel"></span></span><label class="s-blt d-flex align-items-center gap-2"><strong>BLT Entropy layer</strong><input type="range" class="form-range" style="width:120px" id="f-blt" min="0" max="13" value="10"> <span id="v-blt"></span></label><label class="s-byt5 d-flex align-items-center gap-2"><strong>ByT5-Small layer</strong> <input type="range" class="form-range" style="width:120px" id="f-byt5" min="0" max="11" value="9"> <span id="v-byt5"></span></label><span><strong>Byte</strong><span class="btn-group ms-1" role="group" aria-label="Byte" id="bsel"></span></span><span id="chips"></span></div>
+<p>Averaged over every layer and byte, a letter from the same word was recovered <b><span class="gap-blt"></span> points</b> more often than a letter from the previous word in BLT Entropy, and <b><span class="gap-byt5"></span> points</b> more often in ByT5-Small. The next three charts unpack that number.</p>
+
+<h2 class="h4 mt-5">Recovery Drops At The Word Edge</h2>
+<p>The feature to look for in the interactive heatmap in this section is the drop at the black tick. Each row is a byte in the word and each column is how far back the probe looks. The tick marks the edge of the word: cells to its right are letters in the same word, cells to its left belong to the previous word, and the grey gap is the space, which is not probed. Brackets under the grid give the average on each side of the tick for the selected row.</p>
+<div class="row g-3" id="heat"></div><p class="small text-secondary mt-2" id="key1"></p><p class="small text-secondary" id="c1"></p>
+<ul class="small text-secondary"><li>Each row is the byte being read. The right-hand column, 0, is the byte itself.</li><li>Darker means the earlier letter is easier to recover from this byte's numbers.</li></ul>
+
+<h2 class="h4 mt-5">Same-Word Letters Are Recovered More Often Than Previous-Word Letters</h2>
+<p>Keep an eye on the gap between the two bars in the following visualization! Collapsing each row of the heatmap above into two numbers makes it easier to read for some: the dark bar averages the letters inside the current word and the light bar averages the letters of the previous word. A bracket over the selected byte states the size of the gap in percentage points.</p>
+<div class="row g-3" id="bars"></div><p class="small text-secondary mt-2" id="c2"></p>
+<ul class="small text-secondary"><li>Each pair of bars is one probed byte. The dark bar is the average over same-word targets and the light bar is the average over previous-word targets.</li><li><strong>A large difference between the two bars is what a sense of word boundary would look like.</strong> The bracket over the selected pair gives that difference in percentage points.</li><li>Byte 0 is left out because it has no earlier letters in its own word to compare.</li></ul>
+
+<h2 class="h4 mt-5">Letters Across The Word Edge Are <strong>Harder</strong> To Recover</h2>
+<p>The feature to look for in Figure 3 is the split between two groups of lines. Solid lines look back inside the current word and dashed lines look back into the previous word. The brackets at the right-hand edge span each group at the selected layer and give its average, so they grow and shrink as you change the byte or the layer. Does the split build up through the network, or is it there from the start? Figure 3 follows each earlier position through the layers for the selected byte.</p>
+<p class="small text-secondary">Show lines: <span class="btn-group" role="group" aria-label="Lines shown" id="vsel"></span></p>
+<div class="row g-3" id="lines"></div><p class="small text-secondary mt-2" id="key3"></p><p class="small text-secondary" id="c3"></p>
+<ul class="small text-secondary"><li>The horizontal axis is the layer, from the start of the network on the left to the end on the right. The vertical axis is probe accuracy.</li><li>Each line is one earlier position for the selected byte. Colour shows how far back it is, solid lines are in the same word and dashed lines are in the previous word. The brackets at the right of each chart span the same-word lines and the previous-word lines at the selected layer, and give the average for each group.</li><li>The black marker is the layer the slider is set to.</li></ul>
+
+<h2 class="h3 mt-4">What the Findings Do—and Don't—Show</h2>
+<p>A probe shows that information is present, not that the model relies on it. This is preliminary work: the experiments use English text from the Penn Treebank and words of exactly ten letters, so they say nothing yet about other lengths or languages. BLT's entropy model is a decoder and ByT5's encoder is bidirectional, so compare the shapes of the results rather than ranking the absolute numbers.</p>
+<p class="card card-body mt-1"><strong>A word-boundary signal in models that were given no explicit word boundaries is a useful hint that word-like structure can emerge from bytes alone.</strong></p>
+<section class="mt-4 border-top pt-2" aria-labelledby="sources-heading">
+  <h2 class="h5 text-secondary" id="sources-heading">Sources and References</h2>
+  <p class="small text-secondary">
+    <strong>Primary source:</strong>
+    Sinha, Jurafsky, and Potts.
+    <cite>Finding the Words in Byte-Level Language Models.</cite>
+    Preliminary draft, Stanford University.
+  </p>
+  <p class="small text-secondary mt-n1"><strong>Other sources:</strong></p>
+  <ul class="small text-secondary mt-n1">
+    <li>
+      Elhage et al. (2022).
+      <a
+        href="https://transformer-circuits.pub/2022/solu/index.html"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <cite>Softmax Linear Units.</cite>
+      </a>
+      Transformer Circuits.
+    </li>
+
+    <li>
+      Feucht et al. (2024).
+    <a class="me-1" href="https://aclanthology.org/2024.emnlp-main.543.pdf" target="_blank" rel="noopener noreferrer" aria-label="Find Token Erasure as a Footprint of Implicit Vocabulary Items in LLMs">
+    <cite> Token Erasure as a Footprint of Implicit Vocabulary Items in LLMs.</cite>  
+    </a>
+    Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing.
+    </li>
+
+    <li>
+      Hewitt, J., and Liang, P. (2019).
+      <a class="me-1" href="https://aclanthology.org/D19-1275/" target="_blank" rel="noopener noreferrer">
+        <cite>Designing and Interpreting Probes with Control Tasks.</cite>
+      </a>
+      Proceedings of EMNLP-IJCNLP.
+    </li>
+
+    <li>
+      Alain, G., and Bengio, Y. (2016).
+      <a
+        class="me-1"
+        href="https://arxiv.org/abs/1610.01644"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <cite>
+          Understanding Intermediate Layers Using Linear Classifier Probes.
+        </cite>
+      </a>
+      arXiv:1610.01644.
+    </li>
+    <li>
+    Ling et al. (2015).
+    
+    <a
+        href="https://aclanthology.org/D15-1176/"
+        class="me-1"
+        target="_blank"
+        rel="noopener noreferrer"
+    ><cite>Finding Function in Form: Compositional Character Models for Open Vocabulary Word Representation</cite></a>.
+    Proceedings of the 2015 Conference on Empirical Methods in Natural Language Processing.
+    </li>
+
+    <li>
+    Wieting et al. (2016).
+    <a
+        href="https://aclanthology.org/D16-1157/"
+        target="_blank"
+        class="me-1"
+        rel="noopener noreferrer"
+    ><cite>Charagram: Embedding Words and Sentences via Character n-grams</cite></a>.
+    Proceedings of the 2016 Conference on Empirical Methods in Natural Language Processing.
+    </li>
+
+    <li>
+    Clark et al. (2022).
+    <a
+        href="https://direct.mit.edu/tacl/article/doi/10.1162/tacl_a_00448/109284/Canine-Pre-training-an-Efficient-Tokenization-Free"
+        target="_blank"
+        class="me-1"
+        rel="noopener noreferrer"
+    ><cite>CANINE: Pre-training an Efficient Tokenization-Free Encoder for Language Representation </cite></a>.
+    Transactions of the Association for Computational Linguistics (2022) 10: 73–91.
+    </li>
+
+    <li>
+    Petrov et al. (2023).
+    <a
+        href="https://proceedings.neurips.cc/paper_files/paper/2023/hash/74bb24dca8334adce292883b4b651eda-Abstract-Conference.html"
+        target="_blank"
+        class="me-1"
+        rel="noopener noreferrer"
+    ><cite>Language Model Tokenizers Introduce Unfairness Between Languages</cite></a>.
+    Advances in neural information processing systems 36 (2023): 36963-36990.
+    </li>
+
+    <li>
+    Ahia et al. (2023).
+    <a
+        href="https://aclanthology.org/2023.emnlp-main.614/"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="me-1"
+    ><cite>Do All Languages Cost the Same? Tokenization in the Era of Commercial Language Models</cite></a>.
+    Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing.
+    </li>
+
+    <li>
+    Sun et al. (2020).
+    <a
+        href="https://arxiv.org/abs/2003.04985"
+        target="_blank"
+        class="me-1"
+        rel="noopener noreferrer"
+    ><cite>Adv-BERT: BERT is not robust on misspellings! Generating nature adversarial samples on BERT</cite></a>.
+    arXiv:2003.04985.
+    </li>
+
+    <li>
+    Edman et al. (2024).
+    <a
+        href="https://arxiv.org/abs/2409.15452"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="me-1"
+    ><cite>CUTE: Measuring LLMs' Understanding of Their Tokens</cite></a>.
+    arXiv:2409.15452.
+    </li>
+
+    <li>
+    Huang et al. (2023).
+    <a
+        href="https://aclanthology.org/2023.findings-acl.770/"
+        target="_blank"
+        class="me-1"
+        rel="noopener noreferrer"
+    ><cite>Inducing Character-level Structure in Subword-based Language Models with Type-level Interchange Intervention Training</cite></a>.
+    Findings of the Association for Computational Linguistics: ACL 2023.
+    </li>
+  </ul>
+</section>
+</article><div id="tip" class="position-fixed bg-dark text-white rounded px-2 py-1 small pe-none text-nowrap" style="display:none;z-index:2000"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="script.js"></script></body></html>
