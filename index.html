@@ -25,6 +25,270 @@ We investigate whether such models nevertheless construct an internal notion of 
 <p class="small text-secondary">Toy example for illustration. A real tokenizer learns its vocabulary from data, so its tokens will differ. The byte values are real UTF-8 values. Spaces are shown as underscores: a tokenizer glues a space onto the front of the token that follows it, so “_straw” means “straw” with a space before it.</p>
 <div id="tok-real"></div>
 
+<section class="language-cost-section mt-4"
+         aria-labelledby="language-cost-heading">
+
+  <h3 class="h4" id="language-cost-heading">
+    The Same Message Can Take More Tokens in Another Language
+  </h3>
+
+  <p>
+    A fixed vocabulary does not divide every language equally efficiently.
+    Petrov et al. (2023) found that the same content, translated into
+    different languages, can require very different numbers of tokens—even
+    with tokenizers designed for multilingual use. This matters because
+    <strong>more tokens can mean higher charges, longer processing times,
+    and less room for content in a model's context window</strong>.
+  </p>
+
+  <figure class="language-cost-figure border rounded p-3 my-3"
+          aria-labelledby="language-cost-caption">
+
+    <h4 class="h6 mb-2">A word is not necessarily one token</h4>
+
+    <p class="small text-secondary mb-3">
+      These examples illustrate vocabulary-dependent splitting.
+      Each numbered box represents one token, not necessarily one letter.
+      The boxes show token counts rather than exact token contents or
+      character boundaries. These two words have different meanings and
+      are not a translation comparison.
+    </p>
+
+    <div class="word-token-examples">
+
+      <div class="word-token-example">
+        <div class="word-token-label">
+          <strong lang="en">why</strong>
+          <span class="small text-secondary">English · 1 token</span>
+        </div>
+
+        <div class="static-token-strip"
+             role="img"
+             aria-label="The English word why occupies one token.">
+          <span class="static-token-piece">1</span>
+        </div>
+      </div>
+
+      <div class="word-token-example">
+        <div class="word-token-label">
+          <strong lang="bg">защо</strong>
+          <span class="small text-secondary">
+            Bulgarian: “why” · 6 tokens in GPT-2
+          </span>
+        </div>
+
+        <div class="static-token-strip"
+             role="img"
+             aria-label="The four-letter Bulgarian word zashto, meaning why,
+                         occupies six GPT-2 tokens.">
+          <span class="static-token-piece">1</span>
+          <span class="static-token-piece">2</span>
+          <span class="static-token-piece">3</span>
+          <span class="static-token-piece">4</span>
+          <span class="static-token-piece">5</span>
+          <span class="static-token-piece">6</span>
+        </div>
+      </div>
+
+    </div>
+
+    <p class="small text-secondary mt-2 mb-4">
+      Petrov et al., §2 and §4.1. The paper describes English “why” as
+      one token in ChatGPT/GPT-4 and Bulgarian “защо” as six tokens in
+      GPT-2; these examples therefore also use different tokenizers.
+    </p>
+
+    <h4 class="h6 mb-2">
+      Across translated sentences, the differences add up
+    </h4>
+
+    <p class="small text-secondary">
+      Average input length relative to English, using the
+      <strong>ChatGPT/GPT-4 tokenizer studied in 2023</strong>.
+      Measurements use equivalent content from the FLORES-200
+      translation dataset.
+    </p>
+
+    <div class="table-responsive">
+      <table class="table table-sm align-middle language-cost-table">
+        <caption class="visually-hidden">
+          Relative token counts and corresponding token-based input costs
+          for equivalent content in six languages.
+        </caption>
+
+        <thead>
+          <tr>
+            <th scope="col">Language</th>
+            <th scope="col">Relative token count</th>
+            <th scope="col" class="text-end">
+              Input cost*
+            </th>
+          </tr>
+        </thead>
+
+        <tbody>
+          <tr>
+            <th scope="row">English</th>
+            <td>
+              <div class="language-length-cell">
+                <div class="language-length-track" aria-hidden="true">
+                  <span class="language-length-fill baseline"
+                        style="width:6.64%"></span>
+                </div>
+                <strong>1.00×</strong>
+              </div>
+            </td>
+            <td class="text-end">1.00×</td>
+          </tr>
+
+          <tr>
+            <th scope="row">Italian</th>
+            <td>
+              <div class="language-length-cell">
+                <div class="language-length-track" aria-hidden="true">
+                  <span class="language-length-fill"
+                        style="width:10.90%"></span>
+                </div>
+                <strong>1.64×</strong>
+              </div>
+            </td>
+            <td class="text-end">1.64×</td>
+          </tr>
+
+          <tr>
+            <th scope="row">Bulgarian</th>
+            <td>
+              <div class="language-length-cell">
+                <div class="language-length-track" aria-hidden="true">
+                  <span class="language-length-fill"
+                        style="width:17.54%"></span>
+                </div>
+                <strong>2.64×</strong>
+              </div>
+            </td>
+            <td class="text-end">2.64×</td>
+          </tr>
+
+          <tr>
+            <th scope="row">Standard Arabic</th>
+            <td>
+              <div class="language-length-cell">
+                <div class="language-length-track" aria-hidden="true">
+                  <span class="language-length-fill"
+                        style="width:20.20%"></span>
+                </div>
+                <strong>3.04×</strong>
+              </div>
+            </td>
+            <td class="text-end">3.04×</td>
+          </tr>
+
+          <tr>
+            <th scope="row">Burmese</th>
+            <td>
+              <div class="language-length-cell">
+                <div class="language-length-track" aria-hidden="true">
+                  <span class="language-length-fill"
+                        style="width:77.74%"></span>
+                </div>
+                <strong>11.70×</strong>
+              </div>
+            </td>
+            <td class="text-end">11.70×</td>
+          </tr>
+
+          <tr>
+            <th scope="row">Shan</th>
+            <td>
+              <div class="language-length-cell">
+                <div class="language-length-track" aria-hidden="true">
+                  <span class="language-length-fill"
+                        style="width:100%"></span>
+                </div>
+                <strong>15.05×</strong>
+              </div>
+            </td>
+            <td class="text-end">15.05×</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p class="small text-secondary mb-3">
+      *Assuming the same price per input token. These are relative costs,
+      not current API prices. All bars share a zero baseline.
+      Source: Petrov et al., Table 1.
+    </p>
+
+    <div class="language-impact-grid">
+
+      <div class="language-impact-card">
+        <h5 class="h6">Cost</h5>
+        <p class="small mb-0">
+          At a fixed per-token rate, the same translated content in
+          Shan costs about <strong>15 times</strong> as much to input
+          as in English with this tokenizer.
+        </p>
+      </div>
+
+      <div class="language-impact-card">
+        <h5 class="h6">Processing time</h5>
+        <p class="small mb-0">
+          In a separate <strong>RoBERTa</strong> experiment, Shan
+          sentences took <strong>almost twice as long</strong> to
+          process as English. Runtime does not increase in the same
+          proportion as token count.
+        </p>
+      </div>
+
+      <div class="language-impact-card">
+        <h5 class="h6">Context space</h5>
+        <p class="small mb-0">
+          A fixed token budget fits less content when its encoding is
+          longer. At 15.05× the tokens, it fits roughly
+          <strong>one-fifteenth as much equivalent content</strong>.
+        </p>
+      </div>
+
+    </div>
+
+    <figcaption id="language-cost-caption"
+                class="small text-secondary mt-3">
+      Static visualization based on Petrov et al. (2023), Table 1
+      and §5. The token-count measurements and timing experiment use
+      different models and should not be treated as a single benchmark.
+      <a
+        href="https://proceedings.neurips.cc/paper_files/paper/2023/hash/74bb24dca8334adce292883b4b651eda-Abstract-Conference.html"
+        target="_blank"
+        rel="noopener noreferrer"
+      >Read the paper.</a>
+    </figcaption>
+
+  </figure>
+
+  <div class="byte-motivation-note border-start border-4 rounded-end p-3">
+    <h4 class="h6">Why explore byte-level models?</h4>
+
+    <p class="mb-2">
+      Byte-level models remove the need to learn a fixed vocabulary of
+      text fragments. Using the <strong>256 possible byte values</strong>,
+      they can represent any valid UTF-8 text—including unfamiliar words
+      and scripts—without replacing unseen characters with an
+      “unknown” token. This lets the model learn useful groupings from
+      the input rather than inheriting a tokenizer's vocabulary.
+    </p>
+
+    <p class="small mb-0">
+      <strong>But bytes are not a complete solution to these inequalities.</strong>
+      Languages differ in how many characters express a message, and
+      UTF-8 uses different numbers of bytes for different characters.
+      Petrov et al. found that ByT5's encoded lengths still differed by
+      more than fourfold between some languages. 
+    </p>
+  </div>
+
+</section>
+
 <h2 class="h3 mt-5">Do Byte-Level Language Models Discover Words on Their Own?</h2>
 <p>A model that uses a tokenizer is handed the tokens. Whatever tokens the tokenizer chose are the model's units, so the grouping of letters into words is settled before the model sees anything. <u>The model never has to work out where words start and stop.</u></p>
 <p>However, there are some obvious issues with this approach. With a finite vocabulary, there is no obvious way to handle out-of-vocabulary tokens <span>(Ling et al., 2015; Wieting et al., 2016; Clark et al., 2022)</span>. <u>Tokenization can introduce unfair treatment among languages</u>, even when trained for multilingual support <span>(Petrov et al., 2023; Ahia et al., 2023)</span>. Token-level models are additionally <strong>not robust to input noise</strong> <span>(Sun et al., 2020)</span> and <strong>display a lack of orthographic knowledge</strong> <span>(Edman et al., 2024; Huang et al., 2023)</span>, among others.</p>
@@ -159,8 +423,20 @@ We investigate whether such models nevertheless construct an internal notion of 
 <div class="row g-3" id="lines"></div><p class="small text-secondary mt-2" id="key3"></p><p class="small text-secondary" id="c3"></p>
 <ul class="small text-secondary"><li>The horizontal axis is the layer, from the start of the network on the left to the end on the right. The vertical axis is probe accuracy.</li><li>Each line is one earlier position for the selected byte. Colour shows how far back it is, solid lines are in the same word and dashed lines are in the previous word. The brackets at the right of each chart span the same-word lines and the previous-word lines at the selected layer, and give the average for each group.</li><li>The black marker is the layer the slider is set to.</li></ul>
 
+<h2 class="h3 mt-5" id="sec-takeaway">What To Take Away</h2>
+<div class="card border-success mb-3"><div class="card-body">
+<p class="fw-bold mb-2">If you remember one thing:</p>
+<p class="mb-3">Models that were never told what a word is still make letters inside the current word much easier to recover than letters across the word edge.</p>
+<ul class="mb-2">
+<li><strong>What we asked.</strong> Do byte-level models build an internal notion of words, without a tokenizer to hand them one?</li>
+<li><strong>What we found.</strong> Averaged over every layer and byte, same-word letters were recovered <b><span class="gap-blt"></span> points</b> more often than previous-word letters in BLT Entropy, and <b><span class="gap-byt5"></span> points</b> more often in ByT5-Small.</li>
+<li><strong>Why it matters.</strong> It is a hint that word-like structure can emerge from raw bytes alone. This is a step towards universal representations across languages, showing the ability to determine semantically meaningful units from the input without humans imposing a predefined notion of words.</li>
+</ul>
+<p class="small text-secondary mb-0">Want to check it yourself? Scroll back up to the results and move the layer sliders: the gap is there at the word edge whichever byte you pick.</p>
+</div></div>
+
 <h2 class="h3 mt-4">What the Findings Do—and Don't—Show</h2>
-<p>A probe shows that information is present, not that the model relies on it. This is preliminary work: the experiments use English text from the Penn Treebank and words of exactly ten letters, so they say nothing yet about other lengths or languages. BLT's entropy model is a decoder and ByT5's encoder is bidirectional, so compare the shapes of the results rather than ranking the absolute numbers.</p>
+<p>A probe shows that information is present, not that the model relies on it. This is <mark>preliminary</mark> work: the experiments use English text from the Penn Treebank and words of exactly ten letters, so they say nothing yet about other lengths or languages. BLT's entropy model is a decoder and ByT5's encoder is bidirectional, so compare the shapes of the results rather than ranking the absolute numbers.</p>
 <p class="card card-body mt-1"><strong>A word-boundary signal in models that were given no explicit word boundaries is a useful hint that word-like structure can emerge from bytes alone.</strong></p>
 <section class="mt-4 border-top pt-2" aria-labelledby="sources-heading">
   <h2 class="h5 text-secondary" id="sources-heading">Sources and References</h2>
